@@ -1,4 +1,4 @@
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import PdfWorkerCtor from "pdfjs-dist/build/pdf.worker.min.mjs?worker";
 import type { PageImage } from "../types";
 
 export interface RenderOptions {
@@ -21,7 +21,9 @@ export async function renderPdfPages(
   onPageReady: (img: PageImage, page: number, total: number) => void
 ): Promise<{ totalBytes: number; downgraded: boolean }> {
   const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+  if (!pdfjs.GlobalWorkerOptions.workerPort) {
+    pdfjs.GlobalWorkerOptions.workerPort = new PdfWorkerCtor();
+  }
 
   const buf = await file.arrayBuffer();
   const task = pdfjs.getDocument({ data: new Uint8Array(buf) });
