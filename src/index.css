@@ -1,0 +1,220 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", "IBM Plex Sans", ui-sans-serif, sans-serif;
+  --font-body: "IBM Plex Sans", ui-sans-serif, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-paper: #f1f4f0;
+  --color-surface: #f9fbf8;
+  --color-card: #ffffff;
+  --color-ink: #17221e;
+  --color-ink-soft: #4e5d56;
+  --color-ink-faint: #83918a;
+  --color-line: #dbe3dc;
+  --color-line-strong: #c2cfc6;
+  --color-pine: #0e7b62;
+  --color-pine-deep: #0a5f4c;
+  --color-pine-tint: #e2efe9;
+  --color-ember: #d97e0f;
+  --color-ember-deep: #b06508;
+  --color-ember-tint: #faf0dd;
+  --color-danger: #c24730;
+  --color-danger-tint: #f9e7e2;
+  --color-panel: #0f1d18;
+  --color-panel-2: #142721;
+  --color-panel-line: #253b32;
+  --color-panel-text: #c9d8cf;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-body);
+  color: var(--color-ink);
+  background-color: var(--color-paper);
+  background-image:
+    radial-gradient(1100px 520px at 88% -12%, rgba(14, 123, 98, 0.08), transparent 62%),
+    radial-gradient(950px 520px at -12% 112%, rgba(217, 126, 15, 0.07), transparent 62%),
+    radial-gradient(rgba(23, 34, 30, 0.055) 1px, transparent 1.3px);
+  background-size: auto, auto, 26px 26px;
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(14, 123, 98, 0.22);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-pine);
+  outline-offset: 2px;
+}
+
+input[type="range"] {
+  accent-color: var(--color-pine);
+}
+
+/* ---------- animations ---------- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes stripesMove {
+  to {
+    background-position: 28px 0;
+  }
+}
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(var(--rot, 0deg));
+  }
+  50% {
+    transform: translate3d(0, -22px, 0) rotate(var(--rot, 0deg));
+  }
+}
+@keyframes pulseDot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(64, 201, 158, 0.55);
+  }
+  60% {
+    box-shadow: 0 0 0 7px rgba(64, 201, 158, 0);
+  }
+}
+@keyframes softBlink {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes barSweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+.anim-rise {
+  animation: rise 0.55s cubic-bezier(0.22, 0.9, 0.34, 1) both;
+}
+.anim-toast {
+  animation: toastIn 0.35s cubic-bezier(0.22, 0.9, 0.34, 1) both;
+}
+.anim-pop {
+  animation: popIn 0.3s cubic-bezier(0.22, 0.9, 0.34, 1) both;
+}
+.anim-drift {
+  animation: drift 16s ease-in-out infinite;
+}
+.live-dot {
+  animation: pulseDot 1.8s ease-out infinite;
+}
+.blink-soft {
+  animation: softBlink 1.4s ease-in-out infinite;
+}
+.stripes-bar {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.28) 0 10px,
+    transparent 10px 20px
+  );
+  background-size: 28px 28px;
+  animation: stripesMove 0.9s linear infinite;
+}
+.sweep-bar {
+  animation: barSweep 1.3s cubic-bezier(0.45, 0.1, 0.45, 0.9) infinite;
+}
+
+/* ---------- scrollbars ---------- */
+.scroll-slim::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+.scroll-slim::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border-radius: 9px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.scroll-slim::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scroll-dark::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.scroll-dark::-webkit-scrollbar-thumb {
+  background: #2c463a;
+  border-radius: 10px;
+  border: 2px solid var(--color-panel);
+}
+.scroll-dark::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* dashed border march for dropzone */
+@keyframes dashMarch {
+  to {
+    stroke-dashoffset: -26;
+  }
+}
+.dash-rect {
+  animation: dashMarch 1.1s linear infinite;
+}
+
+/* transparency checkerboard */
+.checker {
+  background-image: conic-gradient(
+    #e4eae4 0 25%,
+    #f5f8f4 0 50%,
+    #e4eae4 0 75%,
+    #f5f8f4 0
+  );
+  background-size: 14px 14px;
+}
+
+/* skeleton shimmer */
+@keyframes shimmerMove {
+  to {
+    background-position: -200% 0;
+  }
+}
+.shimmer {
+  background: linear-gradient(100deg, #e5ebe5 40%, #f3f7f2 50%, #e5ebe5 60%);
+  background-size: 200% 100%;
+  animation: shimmerMove 1.4s linear infinite;
+}
+
