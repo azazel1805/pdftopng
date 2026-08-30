@@ -1,4 +1,3 @@
-import PdfWorkerCtor from "pdfjs-dist/build/pdf.worker.min.mjs?worker";
 import type { PageImage } from "../types";
 
 export interface RenderOptions {
@@ -6,103 +5,108 @@ export interface RenderOptions {
   whiteBg: boolean;
 }
 
-/** Tarayıcı tuval güvenlik sınırı (piksel) — aşan sayfalar orantılı küçültülür. */
-const MAX_DIM = 14000;
+export interface RenderResult {
+  totalBytes: number;
+  downgraded: boolean;
+}
+
+/** Tarayıcıların tuval (canvas) boyut sınırlarına karşı güvenlik payı. */
+const MAX_CANVAS_DIM = 16384;
+const MAX_CANVAS_AREA = 268_000_000;
+
+type GlobalWithWorker = typeof globalThis & { pdfjsWorker?: unknown };
 
 /**
  * PDF'in her sayfasını tuvale çizip PNG blob'una dönüştürür.
  * Taranmış (görüntü tabanlı) PDF'ler dahil tüm dosyalarda çalışır.
- * Her sayfa biter bitmez `onPageReady` çağrılır → arayüz sayfaları
- * tek tek, canlı olarak gösterebilir.
+ *
+ * Worker stratejisi: worker dosyasına takılan `?url` / `?worker` ekleri
+ * bu ortamda dönüştürülmediği için modül hataları üretiyordu. Bunun
+ * yerine pdf.js'in "fake worker" kipi kullanılıyor — worker modülü
+ * `globalThis.pdfjsWorker` olarak kaydedilince pdf.js ayrı bir worker
+ * dosyası aramayı tamamen bırakır ve çözümleme ana iş parçacığında,
+ * sayfalar arasında arayüze nefes aldırarak ilerler.
  */
 export async function renderPdfPages(
   file: File,
   opts: RenderOptions,
-  onPageReady: (img: PageImage, page: number, total: number) => void
-): Promise<{ totalBytes: number; downgraded: boolean }> {
+  onPage?: (img: PageImage, page: number, total: number) => void
+): Promise<RenderResult> {
   const pdfjs = await import("pdfjs-dist");
-  if (!pdfjs.GlobalWorkerOptions.workerPort) {
-    pdfjs.GlobalWorkerOptions.workerPort = new PdfWorkerCtor();
+  const g = globalThis as GlobalWithWorker;
+  if (!g.pdfjsWorker) {
+    // @ts-expect-error -- bu alt yol için tip tanımı sağlanmıyor
+    g.pdfjsWorker = await import("pdfjs-dist/build/pdf.worker.min.mjs");
   }
 
   const buf = await file.arrayBuffer();
   const task = pdfjs.getDocument({ data: new Uint8Array(buf) });
   const doc = await task.promise;
   const total = doc.numPages;
-
   let totalBytes = 0;
   let downgraded = false;
 
-  try {
-    for (let p = 1; p <= total; p++) {
-      const page = await doc.getPage(p);
-      const base = page.getViewport({ scale: 1 });
+  for (let p = 1; p <= total; p++) {
+    const page = await doc.getPage(p);
+    const viewport = page.getViewport({ scale: opts.scale });
 
-      // devasa sayfalar tuval sınırına takılmasın diye ölçeği kıs
-      let scale = opts.scale;
-      const maxSide = Math.max(base.width, base.height);
-      if (maxSide * scale > MAX_DIM) {
-        scale = Math.max(0.4, MAX_DIM / maxSide);
-        downgraded = true;
-      }
-      const viewport =
-        scale === opts.scale ? base : page.getViewport({ scale });
-
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.floor(viewport.width));
-      canvas.height = Math.max(1, Math.floor(viewport.height));
-      const ctx = canvas.getContext("2d", { alpha: !opts.whiteBg });
-      if (!ctx) throw new Error("Canvas 2D bağlamı oluşturulamadı.");
-
-      if (opts.whiteBg) {
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-      }
-
-      const params = {
-        canvasContext: ctx,
-        viewport,
-        canvas,
-      } as unknown as Parameters<typeof page.render>[0];
-      await page.render(params).promise;
-
-      const blob = await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob(
-          (b) =>
-            b ? resolve(b) : reject(new Error("PNG blob oluşturulamadı.")),
-          "image/png"
-        )
-      );
-
-      totalBytes += blob.size;
-      const img: PageImage = {
-        page: p,
-        width: canvas.width,
-        height: canvas.height,
-        bytes: blob.size,
-        blob,
-        url: URL.createObjectURL(blob),
-      };
-
-      // bitmap'i serbest bırak
-      canvas.width = 0;
-      canvas.height = 0;
-      try {
-        page.cleanup();
-      } catch {
-        /* yok say */
-      }
-
-      onPageReady(img, p, total);
+    // Aşırı büyük sayfaları tuval sınırına göre orantılı küçült
+    let w = Math.floor(viewport.width);
+    let h = Math.floor(viewport.height);
+    const over = Math.max(
+      w / MAX_CANVAS_DIM,
+      h / MAX_CANVAS_DIM,
+      Math.sqrt((w * h) / MAX_CANVAS_AREA)
+    );
+    if (over > 1) {
+      w = Math.max(1, Math.floor(w / over));
+      h = Math.max(1, Math.floor(h / over));
+      downgraded = true;
     }
-  } finally {
-    try {
-      await task.destroy();
-    } catch {
-      /* yok say */
+
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { alpha: !opts.whiteBg });
+    if (!ctx) throw new Error("Canvas 2D bağlamı oluşturulamadı.");
+
+    if (opts.whiteBg) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
     }
+
+    const params = {
+      canvasContext: ctx,
+      viewport,
+      canvas,
+    } as unknown as Parameters<typeof page.render>[0];
+    await page.render(params).promise;
+
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error("PNG blob oluşturulamadı."))),
+        "image/png"
+      )
+    );
+
+    totalBytes += blob.size;
+    const img: PageImage = {
+      page: p,
+      width: w,
+      height: h,
+      bytes: blob.size,
+      blob,
+      url: URL.createObjectURL(blob),
+    };
+    onPage?.(img, p, total);
+
+    // Belleği rahatlat: bitmap'i ve sayfa kaynaklarını serbest bırak
+    canvas.width = 0;
+    canvas.height = 0;
+    page.cleanup();
   }
 
+  await task.destroy();
   return { totalBytes, downgraded };
 }
 
@@ -112,7 +116,5 @@ export function describePdfError(e: unknown): string {
     return "Bu PDF şifre korumalı. Şifresiz bir kopya yüklemeyi dene.";
   if (err?.name === "InvalidPDFException")
     return "Dosya bozuk ya da geçerli bir PDF değil.";
-  if (err?.name === "UnknownErrorException")
-    return "PDF işlenirken beklenmeyen bir hata oluştu. Dosya çok büyük olabilir — daha küçük bir dosya dene.";
   return err?.message || "Beklenmeyen bir hata oluştu.";
 }
