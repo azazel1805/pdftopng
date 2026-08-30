@@ -6,20 +6,20 @@ export interface RenderOptions {
   whiteBg: boolean;
 }
 
-export interface RenderResult {
-  pages: PageImage[];
-  totalBytes: number;
-}
+/** Tarayıcı tuval güvenlik sınırı (piksel) — aşan sayfalar orantılı küçültülür. */
+const MAX_DIM = 14000;
 
 /**
  * PDF'in her sayfasını tuvale çizip PNG blob'una dönüştürür.
  * Taranmış (görüntü tabanlı) PDF'ler dahil tüm dosyalarda çalışır.
+ * Her sayfa biter bitmez `onPageReady` çağrılır → arayüz sayfaları
+ * tek tek, canlı olarak gösterebilir.
  */
 export async function renderPdfPages(
   file: File,
   opts: RenderOptions,
-  onPage?: (page: number, total: number) => void
-): Promise<RenderResult> {
+  onPageReady: (img: PageImage, page: number, total: number) => void
+): Promise<{ totalBytes: number; downgraded: boolean }> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -27,54 +27,81 @@ export async function renderPdfPages(
   const task = pdfjs.getDocument({ data: new Uint8Array(buf) });
   const doc = await task.promise;
   const total = doc.numPages;
-  const out: PageImage[] = [];
+
   let totalBytes = 0;
+  let downgraded = false;
 
-  for (let p = 1; p <= total; p++) {
-    onPage?.(p, total);
-    const page = await doc.getPage(p);
-    const viewport = page.getViewport({ scale: opts.scale });
+  try {
+    for (let p = 1; p <= total; p++) {
+      const page = await doc.getPage(p);
+      const base = page.getViewport({ scale: 1 });
 
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.floor(viewport.width));
-    canvas.height = Math.max(1, Math.floor(viewport.height));
-    const ctx = canvas.getContext("2d", { alpha: !opts.whiteBg });
-    if (!ctx) throw new Error("Canvas 2D bağlamı oluşturulamadı.");
+      // devasa sayfalar tuval sınırına takılmasın diye ölçeği kıs
+      let scale = opts.scale;
+      const maxSide = Math.max(base.width, base.height);
+      if (maxSide * scale > MAX_DIM) {
+        scale = Math.max(0.4, MAX_DIM / maxSide);
+        downgraded = true;
+      }
+      const viewport =
+        scale === opts.scale ? base : page.getViewport({ scale });
 
-    if (opts.whiteBg) {
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
+      const ctx = canvas.getContext("2d", { alpha: !opts.whiteBg });
+      if (!ctx) throw new Error("Canvas 2D bağlamı oluşturulamadı.");
+
+      if (opts.whiteBg) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      const params = {
+        canvasContext: ctx,
+        viewport,
+        canvas,
+      } as unknown as Parameters<typeof page.render>[0];
+      await page.render(params).promise;
+
+      const blob = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob(
+          (b) =>
+            b ? resolve(b) : reject(new Error("PNG blob oluşturulamadı.")),
+          "image/png"
+        )
+      );
+
+      totalBytes += blob.size;
+      const img: PageImage = {
+        page: p,
+        width: canvas.width,
+        height: canvas.height,
+        bytes: blob.size,
+        blob,
+        url: URL.createObjectURL(blob),
+      };
+
+      // bitmap'i serbest bırak
+      canvas.width = 0;
+      canvas.height = 0;
+      try {
+        page.cleanup();
+      } catch {
+        /* yok say */
+      }
+
+      onPageReady(img, p, total);
     }
-
-    const params = {
-      canvasContext: ctx,
-      viewport,
-      canvas,
-    } as unknown as Parameters<typeof page.render>[0];
-    await page.render(params).promise;
-
-    const blob = await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("PNG blob oluşturulamadı."))),
-        "image/png"
-      )
-    );
-
-    totalBytes += blob.size;
-    out.push({
-      page: p,
-      width: canvas.width,
-      height: canvas.height,
-      bytes: blob.size,
-      blob,
-      url: URL.createObjectURL(blob),
-    });
-
-    page.cleanup();
+  } finally {
+    try {
+      await task.destroy();
+    } catch {
+      /* yok say */
+    }
   }
 
-  await task.destroy();
-  return { pages: out, totalBytes };
+  return { totalBytes, downgraded };
 }
 
 export function describePdfError(e: unknown): string {
@@ -83,5 +110,7 @@ export function describePdfError(e: unknown): string {
     return "Bu PDF şifre korumalı. Şifresiz bir kopya yüklemeyi dene.";
   if (err?.name === "InvalidPDFException")
     return "Dosya bozuk ya da geçerli bir PDF değil.";
+  if (err?.name === "UnknownErrorException")
+    return "PDF işlenirken beklenmeyen bir hata oluştu. Dosya çok büyük olabilir — daha küçük bir dosya dene.";
   return err?.message || "Beklenmeyen bir hata oluştu.";
 }

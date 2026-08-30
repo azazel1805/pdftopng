@@ -142,44 +142,27 @@ function EmptyState() {
   );
 }
 
-/* ---------------- iskelet ızgara (işlenirken) ---------------- */
-function SkeletonGrid({ progress }: { progress: { page: number; total: number } }) {
+/* ---------------- işleme bandı ---------------- */
+function ProgressBanner({ progress }: { progress: { page: number; total: number } }) {
   return (
-    <div>
-      <div className="anim-rise mb-4 flex items-center gap-2.5 rounded-xl border border-ember/35 bg-ember-tint/60 px-4 py-3">
-        <Loader2 className="h-4.5 w-4.5 animate-spin text-ember-deep" />
-        <p className="text-[13px] font-semibold text-ember-deep">
-          PNG'ler çiziliyor
-          {progress.total > 0 && (
-            <span className="font-mono font-medium">
-              {" "}
-              — sayfa {progress.page} / {progress.total}
-            </span>
-          )}
-        </p>
-        <div className="ml-auto h-2 w-36 overflow-hidden rounded-full bg-white/70">
-          <div
-            className="stripes-bar h-full rounded-full bg-ember transition-[width] duration-300"
-            style={{
-              width: `${progress.total ? Math.max(5, (progress.page / progress.total) * 100) : 8}%`,
-            }}
-          />
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
-        {Array.from({ length: 8 }).map((_, i) => (
-          <div
-            key={i}
-            className="anim-rise overflow-hidden rounded-xl border border-line bg-card"
-            style={{ animationDelay: `${i * 55}ms` }}
-          >
-            <div className="shimmer h-52" />
-            <div className="space-y-2 p-3">
-              <div className="shimmer h-3 w-2/3 rounded" />
-              <div className="shimmer h-3 w-2/5 rounded" />
-            </div>
-          </div>
-        ))}
+    <div className="anim-rise mb-4 flex items-center gap-2.5 rounded-xl border border-ember/35 bg-ember-tint/70 px-4 py-3">
+      <Loader2 className="h-4.5 w-4.5 animate-spin text-ember-deep" />
+      <p className="text-[13px] font-semibold text-ember-deep">
+        PNG'ler çiziliyor
+        {progress.total > 0 && (
+          <span className="font-mono font-medium">
+            {" "}
+            — sayfa {progress.page} / {progress.total}
+          </span>
+        )}
+      </p>
+      <div className="ml-auto h-2 w-36 overflow-hidden rounded-full bg-white/70">
+        <div
+          className="stripes-bar h-full rounded-full bg-ember transition-[width] duration-300"
+          style={{
+            width: `${progress.total ? Math.max(5, (progress.page / progress.total) * 100) : 8}%`,
+          }}
+        />
       </div>
     </div>
   );
@@ -229,7 +212,7 @@ export default function App() {
     list.forEach((im) => URL.revokeObjectURL(im.url));
   }, []);
 
-  /* ---- render akışı ---- */
+  /* ---- render akışı (sayfalar tek tek akar) ---- */
   const runRender = useCallback(
     async (file: File, sc: number, bg: boolean) => {
       setStatus("rendering");
@@ -237,28 +220,44 @@ export default function App() {
       setLightbox(null);
       setSelected(new Set());
       setProgress({ page: 0, total: 0 });
+      setImages((prev) => {
+        revokeAll(prev);
+        return [];
+      });
+      const acc: PageImage[] = [];
       try {
-        const res = await renderPdfPages(file, { scale: sc, whiteBg: bg }, (p, t) =>
-          setProgress({ page: p, total: t })
+        const res = await renderPdfPages(
+          file,
+          { scale: sc, whiteBg: bg },
+          (img, p, t) => {
+            acc.push(img);
+            setImages([...acc]);
+            setProgress({ page: p, total: t });
+          }
         );
-        setImages((prev) => {
-          revokeAll(prev);
-          return res.pages;
-        });
-        setDocInfo((d) => (d ? { ...d, pages: res.pages.length } : d));
+        setDocInfo((d) => (d ? { ...d, pages: acc.length } : d));
         setStatus("ready");
         push(
           "success",
-          `${res.pages.length} sayfa PNG'ye dönüştürüldü (${formatBytes(res.totalBytes)}).`
+          `${acc.length} sayfa PNG'ye dönüştürüldü (${formatBytes(res.totalBytes)}).`
         );
+        if (res.downgraded)
+          push(
+            "info",
+            "Çok büyük sayfalar, tarayıcı tuval sınırına göre orantılı küçültüldü."
+          );
       } catch (e) {
-        setImages((prev) => {
-          revokeAll(prev);
-          return [];
-        });
-        setStatus("error");
-        setErrorMsg(describePdfError(e));
-        push("error", "PDF işlenemedi.");
+        const msg = describePdfError(e);
+        if (acc.length > 0) {
+          // kısmi başarı: çizilen sayfaları koru
+          setDocInfo((d) => (d ? { ...d, pages: acc.length } : d));
+          setStatus("ready");
+          push("error", `${acc.length} sayfa işlendikten sonra durdu: ${msg}`);
+        } else {
+          setStatus("error");
+          setErrorMsg(msg);
+          push("error", "PDF işlenemedi.");
+        }
       }
     },
     [push, revokeAll]
@@ -466,7 +465,7 @@ export default function App() {
         <main className="min-h-[420px]">
           {status === "idle" && <EmptyState />}
 
-          {status === "error" && (
+          {status === "error" && images.length === 0 && (
             <div className="anim-rise grid place-items-center rounded-2xl border border-danger/30 bg-danger-tint/50 px-6 py-16 text-center">
               <AlertTriangle className="h-8 w-8 text-danger" />
               <h3 className="mt-3 font-display text-lg font-bold text-ink">
@@ -482,23 +481,28 @@ export default function App() {
             </div>
           )}
 
-          {status === "rendering" && <SkeletonGrid progress={progress} />}
-
-          {status === "ready" && (
+          {(status === "rendering" || images.length > 0) && (
             <>
+              {status === "rendering" && <ProgressBanner progress={progress} />}
+
               <div className="anim-rise mb-4 flex flex-wrap items-center gap-2">
                 <h2 className="font-display text-[17px] font-bold text-ink">
-                  {images.length} sayfa hazır
+                  {status === "rendering"
+                    ? `Sayfalar hazırlanıyor… (${images.length}${progress.total ? `/${progress.total}` : ""})`
+                    : `${images.length} sayfa hazır`}
                 </h2>
-                <span className="rounded-full bg-ink px-2.5 py-0.5 font-mono text-[10.5px] font-medium text-paper">
-                  {formatBytes(totalBytes)}
-                </span>
+                {images.length > 0 && (
+                  <span className="rounded-full bg-ink px-2.5 py-0.5 font-mono text-[10.5px] font-medium text-paper">
+                    {formatBytes(totalBytes)}
+                  </span>
+                )}
                 <div className="ml-auto flex gap-2">
                   <button
                     onClick={() =>
                       setSelected(new Set(images.map((im) => im.page)))
                     }
-                    className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-[12px] font-semibold text-ink-soft transition-all hover:border-pine hover:text-pine-deep active:scale-[0.97]"
+                    disabled={images.length === 0}
+                    className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-[12px] font-semibold text-ink-soft transition-all hover:border-pine hover:text-pine-deep active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <CheckSquare className="h-3.5 w-3.5" />
                     Tümünü seç
@@ -513,19 +517,56 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
-                {images.map((im, i) => (
-                  <PageCard
-                    key={im.page}
-                    pg={im}
-                    index={i}
-                    selected={selected.has(im.page)}
-                    onToggle={() => toggleSelect(im.page)}
-                    onOpen={() => setLightbox(i)}
-                    onDownload={() => downloadOne(im)}
-                  />
-                ))}
-              </div>
+
+              {images.length > 0 ? (
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+                  {images.map((im, i) => (
+                    <PageCard
+                      key={im.page}
+                      pg={im}
+                      index={i}
+                      selected={selected.has(im.page)}
+                      onToggle={() => toggleSelect(im.page)}
+                      onOpen={() => setLightbox(i)}
+                      onDownload={() => downloadOne(im)}
+                    />
+                  ))}
+                  {status === "rendering" &&
+                    Array.from({
+                      length: Math.max(
+                        1,
+                        Math.min(4, (progress.total || 4) - images.length)
+                      ),
+                    }).map((_, k) => (
+                      <div
+                        key={`sk-${k}`}
+                        className="overflow-hidden rounded-xl border border-line bg-card"
+                      >
+                        <div className="shimmer h-52" />
+                        <div className="space-y-2 p-3">
+                          <div className="shimmer h-3 w-2/3 rounded" />
+                          <div className="shimmer h-3 w-2/5 rounded" />
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="anim-rise overflow-hidden rounded-xl border border-line bg-card"
+                      style={{ animationDelay: `${i * 55}ms` }}
+                    >
+                      <div className="shimmer h-52" />
+                      <div className="space-y-2 p-3">
+                        <div className="shimmer h-3 w-2/3 rounded" />
+                        <div className="shimmer h-3 w-2/5 rounded" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </main>

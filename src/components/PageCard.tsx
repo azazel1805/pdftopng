@@ -1,4 +1,4 @@
-import { Check, Download } from "lucide-react";
+import { Check, Download, ZoomIn } from "lucide-react";
 import type { PageImage } from "../types";
 import { formatBytes, padNum } from "../types";
 
@@ -47,13 +47,19 @@ export default function PageCard({
         className="checker block w-full cursor-zoom-in"
         aria-label={`Sayfa ${pg.page} — büyük önizleme`}
       >
-        <span className="flex h-52 items-center justify-center overflow-hidden p-3">
+        <span className="relative flex h-52 items-center justify-center overflow-hidden p-3">
           <img
             src={pg.url}
             alt={`Sayfa ${pg.page} önizleme`}
             loading="lazy"
             className="max-h-full max-w-full rounded-[3px] object-contain shadow-md shadow-ink/15 transition-transform duration-300 group-hover:scale-[1.04]"
           />
+          <span className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+            <span className="flex items-center gap-1.5 rounded-full bg-ink/85 px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-lg">
+              <ZoomIn className="h-3.5 w-3.5" />
+              Önizle
+            </span>
+          </span>
         </span>
       </button>
 
