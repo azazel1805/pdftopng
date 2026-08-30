@@ -1,703 +1,548 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  FileText,
-  Info,
-  Plus,
-  Search,
-  Sparkles,
-  Upload,
+  CheckSquare,
+  Loader2,
+  ShieldCheck,
+  Square,
 } from "lucide-react";
 import Dropzone from "./components/Dropzone";
-import TopicCard from "./components/TopicCard";
-import JsonPanel from "./components/JsonPanel";
+import Controls from "./components/Controls";
+import PageCard from "./components/PageCard";
+import Lightbox from "./components/Lightbox";
 import ToastStack from "./components/Toasts";
-import { Field, StepHead, Toggle, inputCls } from "./components/Controls";
-import type { PageData } from "./lib/pdf";
-import { detectTopics, type SplitMode } from "./lib/topics";
+import { describePdfError, renderPdfPages } from "./lib/render";
 import {
-  SAMPLE_TOPICS,
-  SCHEMA_PREVIEW,
-  countWords,
+  defaultPrefixFromName,
   formatBytes,
   padNum,
-  type DocInfo,
-  type ToastItem,
-  type Topic,
+  sanitizePrefix,
 } from "./types";
+import type { PageImage, Status, ToastItem } from "./types";
 
-type Status = "idle" | "reading" | "ready" | "error";
-
-function slugSubject(v: string): string {
+/* ---------------- boş durum illüstrasyonu ---------------- */
+function EmptyState() {
   return (
-    v
-      .trim()
-      .toLocaleLowerCase("tr")
-      .replace(/[^a-zçğıiöşü0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "konu"
+    <div className="anim-rise relative overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+      <div className="grid gap-8 p-7 sm:p-10 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-center">
+        <div className="relative">
+          <svg
+            viewBox="0 0 560 300"
+            className="w-full"
+            role="img"
+            aria-label="PDF sayfasının PNG dosyalarına ayrılması"
+          >
+            {/* PDF sayfası */}
+            <g className="anim-drift" style={{ "--rot": "-2deg" } as React.CSSProperties}>
+              <rect x="42" y="46" width="150" height="200" rx="10" fill="#f9fbf8" stroke="#17221e" strokeWidth="2.5" />
+              <path d="M152 46 h40 l-40 40 z" fill="#e2efe9" stroke="#17221e" strokeWidth="2.5" strokeLinejoin="round" />
+              <rect x="62" y="108" width="110" height="8" rx="4" fill="#dbe3dc" />
+              <rect x="62" y="126" width="92" height="8" rx="4" fill="#dbe3dc" />
+              <rect x="62" y="144" width="104" height="8" rx="4" fill="#dbe3dc" />
+              <rect x="62" y="162" width="70" height="8" rx="4" fill="#dbe3dc" />
+              <rect x="62" y="196" width="46" height="24" rx="6" fill="#d97e0f" />
+              <text x="85" y="213" textAnchor="middle" fontSize="12" fontWeight="700" fill="#fff" fontFamily="Space Grotesk, sans-serif">
+                PDF
+              </text>
+            </g>
+
+            {/* kesikli ayraç okları */}
+            <path d="M216 108 C 258 92, 282 92, 318 104" fill="none" stroke="#0e7b62" strokeWidth="2.5" strokeDasharray="7 7" strokeLinecap="round" />
+            <path d="M216 150 C 262 150, 284 150, 318 150" fill="none" stroke="#0e7b62" strokeWidth="2.5" strokeDasharray="7 7" strokeLinecap="round" />
+            <path d="M216 192 C 258 208, 282 208, 318 196" fill="none" stroke="#0e7b62" strokeWidth="2.5" strokeDasharray="7 7" strokeLinecap="round" />
+            <path d="M310 96 l14 8 -14 8 z" fill="#0e7b62" />
+            <path d="M310 142 l14 8 -14 8 z" fill="#0e7b62" />
+            <path d="M310 188 l14 8 -14 8 z" fill="#0e7b62" />
+
+            {/* PNG çerçeveleri */}
+            <g className="anim-drift" style={{ animationDelay: "-4s" } as React.CSSProperties}>
+              <rect x="336" y="58" width="106" height="82" rx="9" fill="#ffffff" stroke="#17221e" strokeWidth="2.5" />
+              <circle cx="362" cy="82" r="8" fill="#faf0dd" stroke="#d97e0f" strokeWidth="2" />
+              <path d="M344 128 l26 -30 18 20 12 -12 22 22 z" fill="#e2efe9" stroke="#0e7b62" strokeWidth="2" strokeLinejoin="round" />
+              <rect x="408" y="116" width="42" height="20" rx="5" fill="#0e7b62" />
+              <text x="429" y="130" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#fff" fontFamily="Space Grotesk, sans-serif">
+                PNG
+              </text>
+            </g>
+            <g className="anim-drift" style={{ animationDelay: "-8s" } as React.CSSProperties}>
+              <rect x="352" y="160" width="106" height="82" rx="9" fill="#ffffff" stroke="#17221e" strokeWidth="2.5" />
+              <circle cx="378" cy="184" r="8" fill="#faf0dd" stroke="#d97e0f" strokeWidth="2" />
+              <path d="M360 230 l26 -30 18 20 12 -12 22 22 z" fill="#e2efe9" stroke="#0e7b62" strokeWidth="2" strokeLinejoin="round" />
+              <rect x="424" y="218" width="42" height="20" rx="5" fill="#0e7b62" />
+              <text x="445" y="232" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#fff" fontFamily="Space Grotesk, sans-serif">
+                PNG
+              </text>
+            </g>
+            <g className="anim-drift" style={{ animationDelay: "-12s" } as React.CSSProperties}>
+              <rect x="452" y="104" width="86" height="68" rx="8" fill="#ffffff" stroke="#17221e" strokeWidth="2.5" opacity="0.85" />
+              <circle cx="474" cy="124" r="6.5" fill="#faf0dd" stroke="#d97e0f" strokeWidth="2" />
+              <path d="M459 162 l21 -24 15 16 10 -10 18 18 z" fill="#e2efe9" stroke="#0e7b62" strokeWidth="2" strokeLinejoin="round" />
+            </g>
+          </svg>
+        </div>
+
+        <div>
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-pine">
+            PDF → PNG
+          </p>
+          <h2 className="mt-2 font-display text-[26px] font-bold leading-tight text-ink sm:text-[30px]">
+            Her sayfa, kendi{" "}
+            <span className="relative inline-block">
+              PNG dosyası
+              <svg
+                viewBox="0 0 220 10"
+                className="absolute -bottom-1 left-0 w-full"
+                preserveAspectRatio="none"
+              >
+                <path
+                  d="M3 7 C 60 2, 150 2, 217 6"
+                  fill="none"
+                  stroke="#d97e0f"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </span>
+          </h2>
+          <p className="mt-3 text-[14px] leading-relaxed text-ink-soft">
+            PDF'i yükle; her sayfa yüksek çözünürlüklü bir PNG olarak çizilsin.
+            Tek tek indir ya da tamamını tek ZIP'te topla.
+          </p>
+
+          <ol className="mt-5 space-y-3">
+            {[
+              "PDF'i sürükle — taranmış dosyalar dahil",
+              "Ölçeği seç: ekrandan baskı kalitesine (×3)",
+              "Sayfaları tek tek ya da ZIP olarak indir",
+            ].map((s, i) => (
+              <li key={s} className="flex items-start gap-3">
+                <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-md bg-ink font-mono text-[11.5px] font-semibold text-paper">
+                  {i + 1}
+                </span>
+                <span className="text-[13.5px] font-medium text-ink">{s}</span>
+              </li>
+            ))}
+          </ol>
+
+          <div className="mt-6 flex flex-wrap gap-2">
+            {["Sunucusuz · cihaz içinde", "Sınırsız sayfa", "Şeffaf zemin seçeneği"].map(
+              (t) => (
+                <span
+                  key={t}
+                  className="rounded-full border border-line bg-paper px-3 py-1 font-mono text-[10.5px] font-medium text-ink-soft"
+                >
+                  {t}
+                </span>
+              )
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
+/* ---------------- iskelet ızgara (işlenirken) ---------------- */
+function SkeletonGrid({ progress }: { progress: { page: number; total: number } }) {
+  return (
+    <div>
+      <div className="anim-rise mb-4 flex items-center gap-2.5 rounded-xl border border-ember/35 bg-ember-tint/60 px-4 py-3">
+        <Loader2 className="h-4.5 w-4.5 animate-spin text-ember-deep" />
+        <p className="text-[13px] font-semibold text-ember-deep">
+          PNG'ler çiziliyor
+          {progress.total > 0 && (
+            <span className="font-mono font-medium">
+              {" "}
+              — sayfa {progress.page} / {progress.total}
+            </span>
+          )}
+        </p>
+        <div className="ml-auto h-2 w-36 overflow-hidden rounded-full bg-white/70">
+          <div
+            className="stripes-bar h-full rounded-full bg-ember transition-[width] duration-300"
+            style={{
+              width: `${progress.total ? Math.max(5, (progress.page / progress.total) * 100) : 8}%`,
+            }}
+          />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div
+            key={i}
+            className="anim-rise overflow-hidden rounded-xl border border-line bg-card"
+            style={{ animationDelay: `${i * 55}ms` }}
+          >
+            <div className="shimmer h-52" />
+            <div className="space-y-2 p-3">
+              <div className="shimmer h-3 w-2/3 rounded" />
+              <div className="shimmer h-3 w-2/5 rounded" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- uygulama ---------------- */
 export default function App() {
-  // ---- belge durumu ----
-  const [pages, setPages] = useState<PageData[] | null>(null);
-  const [docInfo, setDocInfo] = useState<DocInfo | null>(null);
   const [status, setStatus] = useState<Status>("idle");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [progress, setProgress] = useState({ page: 0, total: 0 });
-  const [error, setError] = useState<string | null>(null);
-
-  // ---- ayarlar ----
-  const [subject, setSubject] = useState("turkce");
-  const [prefix, setPrefix] = useState("turkce-topic");
-  const [autoPrefix, setAutoPrefix] = useState(true);
-  const [start, setStart] = useState(1);
-  const [mode, setMode] = useState<SplitMode>("auto");
-  const [factor, setFactor] = useState(1.15);
-  const [requireCaps, setRequireCaps] = useState(true);
-  const [skipEmpty, setSkipEmpty] = useState(true);
-
-  // ---- çıktılar ----
-  const [topics, setTopics] = useState<Topic[]>([]);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [copied, setCopied] = useState(false);
-
-  // ---- toast ----
+  const [docInfo, setDocInfo] = useState<{
+    name: string;
+    size: number;
+    pages: number;
+  } | null>(null);
+  const [images, setImages] = useState<PageImage[]>([]);
+  const [scale, setScale] = useState<number>(2);
+  const [whiteBg, setWhiteBg] = useState(true);
+  const [prefix, setPrefix] = useState("sayfalar");
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [lightbox, setLightbox] = useState<number | null>(null);
+  const [zipPct, setZipPct] = useState<number | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const toastId = useRef(1);
+  const fileRef = useRef<File | null>(null);
+
   const push = useCallback((kind: ToastItem["kind"], msg: string) => {
-    const id = toastId.current++;
-    setToasts((prev) => [...prev.slice(-3), { id, kind, msg }]);
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t, { id, kind, msg }]);
     window.setTimeout(
-      () => setToasts((prev) => prev.filter((t) => t.id !== id)),
-      4000
+      () => setToasts((t) => t.filter((x) => x.id !== id)),
+      4200
     );
   }, []);
 
-  const settingsKey = useMemo(
-    () =>
-      JSON.stringify({ subject, prefix, start, mode, factor, requireCaps, skipEmpty }),
-    [subject, prefix, start, mode, factor, requireCaps, skipEmpty]
+  const totalBytes = useMemo(
+    () => images.reduce((a, b) => a + b.bytes, 0),
+    [images]
   );
 
-  const lastKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!pages) return;
-    setTopics(
-      detectTopics(pages, {
-        subject,
-        prefix,
-        start,
-        mode,
-        factor,
-        requireCaps,
-        skipEmpty,
-        fileName: docInfo?.name ?? "konu.pdf",
-      })
-    );
-    setExpandedId(null);
-    if (lastKeyRef.current !== null && lastKeyRef.current !== settingsKey) {
-      push("info", "Ayarlar uygulandı — konular yeniden oluşturuldu.");
-    }
-    lastKeyRef.current = settingsKey;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsKey, pages]);
+  const fileNameFor = useCallback(
+    (page: number) =>
+      `${sanitizePrefix(prefix) || "sayfa"}-sayfa-${padNum(page)}.png`,
+    [prefix]
+  );
 
-  // ---- PDF işleme ----
-  const handleFile = useCallback(
-    async (file: File) => {
-      const isPdf =
-        file.type === "application/pdf" ||
-        file.name.toLowerCase().endsWith(".pdf");
-      if (!isPdf) {
-        push("error", "Bu bir PDF dosyası değil — lütfen .pdf uzantılı bir dosya seç.");
-        return;
-      }
-      setStatus("reading");
-      setError(null);
+  const revokeAll = useCallback((list: PageImage[]) => {
+    list.forEach((im) => URL.revokeObjectURL(im.url));
+  }, []);
+
+  /* ---- render akışı ---- */
+  const runRender = useCallback(
+    async (file: File, sc: number, bg: boolean) => {
+      setStatus("rendering");
+      setErrorMsg(null);
+      setLightbox(null);
+      setSelected(new Set());
       setProgress({ page: 0, total: 0 });
       try {
-        const { extractPdfFile } = await import("./lib/pdf");
-        const res = await extractPdfFile(file, (p, t) =>
+        const res = await renderPdfPages(file, { scale: sc, whiteBg: bg }, (p, t) =>
           setProgress({ page: p, total: t })
         );
-        if (res.totalChars < 40) {
-          const err = new Error("notext");
-          throw err;
-        }
-        setPages(res.pages);
-        setDocInfo({
-          name: file.name,
-          size: file.size,
-          pages: res.pages.length,
-          source: "pdf",
+        setImages((prev) => {
+          revokeAll(prev);
+          return res.pages;
         });
+        setDocInfo((d) => (d ? { ...d, pages: res.pages.length } : d));
         setStatus("ready");
         push(
           "success",
-          `${file.name} ayrıştırıldı — ${res.pages.length} sayfa, ${res.totalChars.toLocaleString("tr")} karakter.`
+          `${res.pages.length} sayfa PNG'ye dönüştürüldü (${formatBytes(res.totalBytes)}).`
         );
       } catch (e) {
-        const ex = e as { name?: string; message?: string };
-        let msg = "PDF okunamadı — dosya bozuk ya da desteklenmiyor olabilir.";
-        if (ex?.name === "PasswordException")
-          msg = "Bu PDF şifre korumalı. Şifresi kaldırılmış bir kopyasını yükleyin.";
-        else if (ex?.message === "notext")
-          msg =
-            "PDF'te seçilebilir metin katmanı bulunamadı. Dosya büyük olasılıkla taranmış görüntü — OCR uygulanmış bir kopya gerekir.";
+        setImages((prev) => {
+          revokeAll(prev);
+          return [];
+        });
         setStatus("error");
-        setError(msg);
+        setErrorMsg(describePdfError(e));
         push("error", "PDF işlenemedi.");
       }
     },
-    [push]
+    [push, revokeAll]
+  );
+
+  const handleFile = useCallback(
+    async (file: File) => {
+      if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") {
+        push("error", "Yalnızca PDF dosyaları destekleniyor.");
+        return;
+      }
+      fileRef.current = file;
+      setDocInfo({ name: file.name, size: file.size, pages: 0 });
+      setPrefix(defaultPrefixFromName(file.name));
+      await runRender(file, scale, whiteBg);
+    },
+    [push, runRender, scale, whiteBg]
   );
 
   const reset = useCallback(() => {
-    setPages(null);
-    setTopics([]);
+    setImages((prev) => {
+      revokeAll(prev);
+      return [];
+    });
+    fileRef.current = null;
     setDocInfo(null);
     setStatus("idle");
-    setError(null);
-    setExpandedId(null);
-    setQuery("");
-    lastKeyRef.current = null;
-  }, []);
+    setErrorMsg(null);
+    setSelected(new Set());
+    setLightbox(null);
+  }, [revokeAll]);
 
-  const loadSample = useCallback(() => {
-    setPages(null);
-    setTopics(SAMPLE_TOPICS);
-    setDocInfo({
-      name: "ornek-turkce-konular.pdf",
-      size: 152 * 1024,
-      pages: 2,
-      source: "sample",
-    });
-    setStatus("ready");
-    setExpandedId(null);
-    push("success", "Örnek veri yüklendi — hedef formatı birebir inceleyebilirsin.");
-  }, [push]);
-
-  // ---- konu düzenleme ----
-  const patchTopic = (i: number, patch: Partial<Topic>) =>
-    setTopics((prev) => prev.map((t, idx) => (idx === i ? { ...t, ...patch } : t)));
-
-  const deleteTopic = (i: number) => {
-    const t = topics[i];
-    setTopics((prev) => prev.filter((_, idx) => idx !== i));
-    push("info", `"${t.title}" silindi.`);
-  };
-
-  const mergeUp = (i: number) => {
-    if (i === 0) return;
-    const upper = topics[i - 1];
-    const lower = topics[i];
-    const body = [upper.body, lower.body].filter((b) => b.trim()).join("\n\n");
-    setTopics((prev) =>
-      prev
-        .map((t, idx) => (idx === i - 1 ? { ...t, body } : t))
-        .filter((_, idx) => idx !== i)
-    );
-    push("info", `"${lower.title}" → "${upper.title}" ile birleştirildi.`);
-  };
-
-  const addTopic = () => {
-    const p = (prefix.trim() || "topic").replace(/\s+/g, "-").toLowerCase();
-    const id = `${p}-${padNum(start + topics.length)}`;
-    setTopics((prev) => [
-      ...prev,
-      { id, subject: subject.trim() || "konu", title: "YENİ KONU", body: "" },
-    ]);
-    setExpandedId(id);
-    push("success", "Yeni konu eklendi — başlığı ve gövdeyi düzenleyebilirsin.");
-  };
-
-  // ---- JSON ----
-  const json = useMemo(
-    () => (topics.length ? JSON.stringify(topics, null, 2) : ""),
-    [topics]
-  );
-  const sizeLabel = useMemo(
-    () => formatBytes(new TextEncoder().encode(json).length),
-    [json]
-  );
-
-  const doCopy = useCallback(async () => {
-    if (!json) return;
-    const ok = () => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
-      push("success", `JSON panoya kopyalandı (${sizeLabel}).`);
-    };
-    try {
-      await navigator.clipboard.writeText(json);
-      ok();
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = json;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand("copy");
-        ok();
-      } catch {
-        push("error", "Kopyalanamadı — metni panelden elle seçebilirsin.");
-      } finally {
-        ta.remove();
+  const changeScale = useCallback(
+    (v: number) => {
+      setScale(v);
+      if (fileRef.current && status !== "rendering") {
+        push("info", `Ölçek ×${v} olarak uygulandı — sayfalar yeniden çiziliyor.`);
+        void runRender(fileRef.current, v, whiteBg);
       }
-    }
-  }, [json, sizeLabel, push]);
+    },
+    [status, whiteBg, runRender, push]
+  );
 
-  const doDownload = useCallback(() => {
-    if (!json) return;
-    const name = (docInfo?.name ?? "konular").replace(/\.pdf$/i, "") + ".json";
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
+  const changeBg = useCallback(
+    (v: boolean) => {
+      setWhiteBg(v);
+      if (fileRef.current && status !== "rendering") {
+        push("info", v ? "Beyaz zemin seçildi." : "Şeffaf zemin seçildi.");
+        void runRender(fileRef.current, scale, v);
+      }
+    },
+    [status, scale, runRender, push]
+  );
+
+  /* ---- indirme ---- */
+  const triggerDownload = (url: string, name: string) => {
     const a = document.createElement("a");
     a.href = url;
     a.download = name;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-    push("success", `İndirme başladı: ${name}`);
-  }, [json, docInfo, push]);
-
-  // ---- istatistik & filtre ----
-  const totalWords = useMemo(
-    () => topics.reduce((a, t) => a + countWords(t.title) + countWords(t.body), 0),
-    [topics]
-  );
-  const totalChars = useMemo(
-    () => topics.reduce((a, t) => a + t.body.length, 0),
-    [topics]
-  );
-  const visible = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase("tr");
-    return topics
-      .map((t, i) => ({ t, i }))
-      .filter(({ t }) => !q || t.title.toLocaleLowerCase("tr").includes(q));
-  }, [topics, query]);
-
-  const busy = status === "reading";
-
-  const onSubjectChange = (v: string) => {
-    setSubject(v);
-    if (autoPrefix) setPrefix(`${slugSubject(v)}-topic`);
+    a.remove();
   };
 
+  const downloadOne = useCallback(
+    (im: PageImage) => {
+      triggerDownload(im.url, fileNameFor(im.page));
+      push("info", `Sayfa ${im.page} PNG olarak indirildi.`);
+    },
+    [fileNameFor, push]
+  );
+
+  const zipSome = useCallback(
+    async (list: PageImage[], name: string) => {
+      if (!list.length || zipPct !== null) return;
+      setZipPct(0);
+      try {
+        const { default: JSZip } = await import("jszip");
+        const zip = new JSZip();
+        list.forEach((im) => zip.file(fileNameFor(im.page), im.blob));
+        const blob = await zip.generateAsync(
+          { type: "blob", compression: "STORE" },
+          (m: { percent: number }) => setZipPct(Math.round(m.percent))
+        );
+        const url = URL.createObjectURL(blob);
+        triggerDownload(url, name);
+        window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+        push(
+          "success",
+          `${list.length} PNG, ${name} olarak indirildi (${formatBytes(blob.size)}).`
+        );
+      } catch {
+        push("error", "ZIP dosyası oluşturulamadı.");
+      } finally {
+        setZipPct(null);
+      }
+    },
+    [zipPct, fileNameFor, push]
+  );
+
+  const selectedImages = useMemo(
+    () => images.filter((im) => selected.has(im.page)),
+    [images, selected]
+  );
+
+  const zipSelected = useCallback(() => {
+    if (selectedImages.length === 1) {
+      downloadOne(selectedImages[0]);
+      return;
+    }
+    void zipSome(
+      selectedImages,
+      `${sanitizePrefix(prefix) || "sayfalar"}-secilen.zip`
+    );
+  }, [selectedImages, downloadOne, zipSome, prefix]);
+
+  /* ---- seçim ---- */
+  const toggleSelect = (page: number) =>
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(page)) n.delete(page);
+      else n.add(page);
+      return n;
+    });
+
+  const navLightbox = useCallback(
+    (dir: 1 | -1) =>
+      setLightbox((i) =>
+        i === null ? null : Math.min(images.length - 1, Math.max(0, i + dir))
+      ),
+    [images.length]
+  );
+
+  const closeLightbox = useCallback(() => setLightbox(null), []);
+
+  /* ---- görünüm ---- */
   return (
-    <div className="relative min-h-screen">
-      {/* ambient katman */}
-      <div
-        aria-hidden
-        className="anim-drift pointer-events-none fixed -right-28 -top-44 z-0 select-none font-mono text-[24rem] font-semibold leading-none text-ink/[0.035]"
-        style={{ "--rot": "8deg" } as CSSProperties}
-      >
-        {"{ }"}
-      </div>
-      <div
-        aria-hidden
-        className="anim-drift pointer-events-none fixed -bottom-52 -left-32 z-0 select-none font-mono text-[22rem] font-semibold leading-none text-ink/[0.03]"
-        style={{ "--rot": "-7deg", animationDelay: "-8s" } as CSSProperties}
-      >
-        {"[ ]"}
-      </div>
-
-      {/* üst çubuk */}
-      <header className="sticky top-0 z-40 border-b border-line bg-paper/85 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-[1500px] items-center gap-3 px-4 lg:px-6">
-          <svg viewBox="0 0 40 40" className="h-10 w-10 shrink-0" aria-hidden>
-            <rect width="40" height="40" rx="11" fill="#0E7B62" />
-            <text
-              x="19"
-              y="26"
-              textAnchor="middle"
-              fontFamily="'IBM Plex Mono', monospace"
-              fontWeight="700"
-              fontSize="15"
-              fill="#F1F4F0"
-            >
-              {"{ }"}
-            </text>
-            <rect x="24" y="28" width="10" height="4" rx="2" fill="#E8A33D" />
+    <div className="mx-auto flex min-h-screen w-full max-w-[1400px] flex-col px-4 pb-16 sm:px-6">
+      {/* başlık çubuğu */}
+      <header className="anim-rise mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-line bg-card px-5 py-4 shadow-sm">
+        <span className="grid h-11 w-11 place-items-center rounded-xl bg-pine text-white shadow-sm">
+          <svg viewBox="0 0 24 24" className="h-5.5 w-5.5" fill="none">
+            <rect x="2.5" y="6.5" width="12" height="15" rx="2.5" stroke="currentColor" strokeWidth="2" />
+            <path d="M9 2.5h10a2.5 2.5 0 0 1 2.5 2.5v10" stroke="#f4c269" strokeWidth="2" strokeLinecap="round" />
+            <path d="M17.5 8.5v7M14 12h7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
           </svg>
-          <div className="leading-tight">
-            <p className="font-display text-[17px] font-bold tracking-tight text-ink">
-              PDF→JSON
-            </p>
-            <p className="text-[9.5px] font-semibold uppercase tracking-[0.28em] text-ink-faint">
-              Konu Dönüştürücü
-            </p>
-          </div>
-
-          <div className="ml-auto flex items-center gap-2">
-            {docInfo && (
-              <span className="anim-pop hidden items-center gap-2 rounded-full border border-line bg-card py-1.5 pl-2.5 pr-3 sm:flex">
-                {docInfo.source === "sample" ? (
-                  <Sparkles className="h-3.5 w-3.5 text-ember" />
-                ) : (
-                  <FileText className="h-3.5 w-3.5 text-pine" />
-                )}
-                <span className="max-w-[190px] truncate text-[12px] font-medium text-ink">
-                  {docInfo.name}
-                </span>
-                <span className="font-mono text-[10.5px] text-ink-faint">
-                  {docInfo.pages} sf
-                </span>
-              </span>
-            )}
-            {status !== "idle" && (
-              <button
-                onClick={reset}
-                className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-2 text-[12.5px] font-semibold text-ink-soft transition-all hover:border-pine/50 hover:text-pine active:scale-[0.97]"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                Yeni dosya
-              </button>
-            )}
-          </div>
+        </span>
+        <div>
+          <h1 className="font-display text-[19px] font-bold leading-none text-ink">
+            Sayfa <span className="text-pine">Ayırıcı</span>
+          </h1>
+          <p className="mt-1 font-mono text-[11px] text-ink-faint">
+            PDF → PNG · her sayfa tek dosya
+          </p>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {status === "ready" && (
+            <span className="anim-pop rounded-lg border border-pine/30 bg-pine-tint px-3 py-1.5 font-mono text-[11.5px] font-medium text-pine-deep">
+              {images.length} sayfa · {formatBytes(totalBytes)} PNG
+            </span>
+          )}
+          <span className="flex items-center gap-1.5 rounded-lg border border-line bg-paper px-3 py-1.5 font-mono text-[11px] font-medium text-ink-soft">
+            <ShieldCheck className="h-3.5 w-3.5 text-pine" />
+            dosyalar cihazında kalır
+          </span>
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto grid max-w-[1500px] items-start gap-5 px-4 py-6 lg:grid-cols-12 lg:px-6">
-        {/* SOL: dosya + ayarlar + özet */}
-        <div className="space-y-5 lg:col-span-3">
-          <section className="anim-rise rounded-2xl border border-line bg-card p-4 shadow-sm">
-            <StepHead num="01" title="Dosya" />
-            <Dropzone
-              busy={busy}
-              progress={progress}
-              fileName={docInfo?.source === "pdf" ? docInfo.name : undefined}
-              fileSize={docInfo?.size}
-              pageCount={docInfo?.pages}
-              onFile={handleFile}
-              onReset={reset}
-            />
-            {status === "error" && error && (
-              <div className="anim-pop mt-3 flex gap-2.5 rounded-xl border border-danger/30 bg-danger-tint p-3">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
-                <p className="text-[12.5px] leading-snug text-ink">{error}</p>
-              </div>
-            )}
-            <button
-              onClick={loadSample}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-ember/50 bg-ember-tint/40 px-3 py-2 text-[12.5px] font-semibold text-ember-deep transition-all hover:bg-ember-tint active:scale-[0.98]"
-            >
-              <Sparkles className="h-4 w-4" />
-              Örnek çıktıyı yükle
-            </button>
-          </section>
-
-          <section
-            className="anim-rise rounded-2xl border border-line bg-card p-4 shadow-sm"
-            style={{ animationDelay: "70ms" }}
-          >
-            <StepHead num="02" title="Ayarlar" />
-            <div className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-2.5">
-                <Field label="Ders / subject">
-                  <input
-                    className={inputCls}
-                    value={subject}
-                    disabled={busy}
-                    onChange={(e) => onSubjectChange(e.target.value)}
-                    placeholder="turkce"
-                  />
-                </Field>
-                <Field label="Başlangıç no">
-                  <input
-                    type="number"
-                    min={1}
-                    className={inputCls}
-                    value={start}
-                    disabled={busy}
-                    onChange={(e) =>
-                      setStart(Math.max(1, Number(e.target.value) || 1))
-                    }
-                  />
-                </Field>
-              </div>
-              <Field label="ID öneki" hint={`Örnek id: ${prefix || "topic"}-${padNum(start)}`}>
-                <input
-                  className={inputCls}
-                  value={prefix}
-                  disabled={busy || autoPrefix}
-                  onChange={(e) => setPrefix(e.target.value)}
-                  placeholder="turkce-topic"
-                />
-              </Field>
-              <Toggle
-                checked={autoPrefix}
-                onChange={setAutoPrefix}
-                label="Öneki subject'ten üret"
-                desc="subject değişince id öneki otomatik güncellenir"
-                disabled={busy}
-              />
-              <Field label="Bölme modu">
-                <select
-                  className={inputCls}
-                  value={mode}
-                  disabled={busy}
-                  onChange={(e) => setMode(e.target.value as SplitMode)}
-                >
-                  <option value="auto">Otomatik — büyük başlıkları algıla</option>
-                  <option value="page">Her sayfaya bir konu</option>
-                  <option value="single">Tek konu (tüm belge)</option>
-                </select>
-              </Field>
-              <Field
-                label={`Başlık boyut eşiği · ×${factor.toFixed(2)}`}
-                hint="Bir satırın başlık sayılması için gereken yazı boyutu (medyana oranla)"
-              >
-                <input
-                  type="range"
-                  min={1}
-                  max={1.5}
-                  step={0.01}
-                  value={factor}
-                  disabled={busy}
-                  onChange={(e) => setFactor(Number(e.target.value))}
-                  className="w-full"
-                />
-              </Field>
-              <div className="space-y-1 border-t border-line pt-2.5">
-                <Toggle
-                  checked={requireCaps}
-                  onChange={setRequireCaps}
-                  label="Büyük harf şartı"
-                  desc="Yalnızca BÜYÜK HARFLİ satırlar başlık sayılır"
-                  disabled={busy}
-                />
-                <Toggle
-                  checked={skipEmpty}
-                  onChange={setSkipEmpty}
-                  label="Boş gövdeli konuları atla"
-                  desc="İçindekiler sayfasından kalan kuru başlıkları temizler"
-                  disabled={busy}
-                />
-              </div>
-            </div>
-          </section>
-
-          <section
-            className="anim-rise rounded-2xl border border-line bg-card p-4 shadow-sm"
-            style={{ animationDelay: "140ms" }}
-          >
-            <StepHead num="03" title="Özet" />
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                { v: topics.length, l: "Konu" },
-                { v: docInfo?.pages ?? 0, l: "Sayfa" },
-                { v: totalWords.toLocaleString("tr"), l: "Kelime" },
-                { v: totalChars.toLocaleString("tr"), l: "Karakter" },
-              ].map((s) => (
-                <div
-                  key={s.l}
-                  className="rounded-xl border border-line bg-surface px-3 py-2.5"
-                >
-                  <p className="font-display text-[22px] font-bold leading-none text-ink">
-                    {s.v}
-                  </p>
-                  <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-faint">
-                    {s.l}
-                  </p>
-                </div>
-              ))}
-            </div>
-            <p className="mt-3.5 flex gap-2 text-[11px] leading-snug text-ink-faint">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pine" />
-              Tüm işlem tarayıcında yapılır; PDF'in hiçbir sunucuya gönderilmez.
-            </p>
-          </section>
-        </div>
-
-        {/* ORTA: konular */}
-        <div className="min-w-0 lg:col-span-5">
-          <div className="anim-rise flex flex-wrap items-center gap-2.5" style={{ animationDelay: "90ms" }}>
-            <h2 className="font-display text-[22px] font-bold tracking-tight text-ink">
-              Konular
-            </h2>
-            {topics.length > 0 && (
-              <span className="rounded-full bg-pine px-2.5 py-0.5 font-mono text-[11.5px] font-semibold text-white">
-                {topics.length}
-              </span>
-            )}
-            {topics.length > 0 && (
-              <div className="relative ml-auto">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-faint" />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Başlıkta ara…"
-                  className="w-40 rounded-lg border border-line bg-card py-1.5 pl-8 pr-2.5 text-[12.5px] transition-all placeholder:text-ink-faint/70 focus:w-48 focus:border-pine focus:outline-none focus:ring-2 focus:ring-pine/20 sm:w-44"
-                />
-              </div>
-            )}
-            <button
-              onClick={addTopic}
-              className={`flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-[12.5px] font-semibold text-paper transition-all hover:bg-pine-deep active:scale-[0.96] ${topics.length === 0 ? "ml-auto" : ""}`}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Konu ekle
-            </button>
-          </div>
-
-          {pages && topics.length === 0 && !busy && (
-            <div className="anim-pop mt-4 flex gap-2.5 rounded-xl border border-ember/35 bg-ember-tint p-3.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-ember-deep" />
-              <p className="text-[12.5px] leading-snug text-ink">
-                Konu listesi boş — ya otomatik modda başlık algılanamadı ya da
-                tüm konular silindi. <strong>Bölme modu</strong>nu "Her sayfaya
-                bir konu" yapmayı, başlık boyut eşiğini düşürmeyi veya "Konu
-                ekle" ile elle oluşturmayı dene.
-              </p>
-            </div>
-          )}
-
-          {topics.length === 0 ? (
-            <div className="anim-rise mt-6" style={{ animationDelay: "160ms" }}>
-              <h1 className="font-display text-[clamp(1.9rem,3.4vw,2.7rem)] font-bold leading-[1.06] tracking-tight text-ink">
-                PDF'i bırak,
-                <br />
-                konular{" "}
-                <span className="relative inline-block text-pine">
-                  JSON
-                  <svg
-                    viewBox="0 0 120 10"
-                    className="absolute -bottom-1.5 left-0 w-full"
-                    aria-hidden
-                  >
-                    <path
-                      d="M3 7 C 30 2, 90 2, 117 6"
-                      fill="none"
-                      stroke="#D97E0F"
-                      strokeWidth="3"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </span>{" "}
-                olarak aksın.
-              </h1>
-              <p className="mt-4 max-w-md text-[14px] leading-relaxed text-ink-soft">
-                Konu anlatımı PDF'lerini birebir hedef şemana dönüştürür: her
-                konu için <code className="rounded bg-pine-tint px-1 py-0.5 font-mono text-[12px] text-pine-deep">id</code>,{" "}
-                <code className="rounded bg-pine-tint px-1 py-0.5 font-mono text-[12px] text-pine-deep">subject</code>,{" "}
-                <code className="rounded bg-pine-tint px-1 py-0.5 font-mono text-[12px] text-pine-deep">title</code>{" "}
-                ve satır düzeni korunmuş{" "}
-                <code className="rounded bg-pine-tint px-1 py-0.5 font-mono text-[12px] text-pine-deep">body</code>.
-              </p>
-
-              <ol className="mt-7 space-y-5">
-                {[
-                  {
-                    n: "1",
-                    t: "PDF'i yükle",
-                    d: "Sürükle-bırak ya da dosya seç. Metin katmanı pdf.js ile sayfa sayfa okunur; girintiler, satır araları ve punto farkları ölçülür.",
-                  },
-                  {
-                    n: "2",
-                    t: "Konulara ayrılır",
-                    d: "Büyük puntolu BÜYÜK HARFLİ satırlar başlık kabul edilir (ör. SÖZCÜKTE ANLAM 1). Her başlık, kendinden sonraki gövdeyle eşleşir.",
-                  },
-                  {
-                    n: "3",
-                    t: "Düzenle ve indir",
-                    d: "Başlık ve gövdeleri kartlardan düzelt, konuları birleştir ya da sil; JSON'u kopyala veya .json olarak indir.",
-                  },
-                ].map((s, i) => (
-                  <li
-                    key={s.n}
-                    className="anim-rise flex gap-4"
-                    style={{ animationDelay: `${260 + i * 110}ms` }}
-                  >
-                    <span className="font-display text-[34px] font-bold leading-none text-pine/25">
-                      {s.n}
-                    </span>
-                    <div className="border-l-2 border-line pl-4">
-                      <p className="font-display text-[15px] font-semibold text-ink">
-                        {s.t}
-                      </p>
-                      <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">
-                        {s.d}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-
-              <button
-                onClick={loadSample}
-                className="anim-rise mt-8 flex items-center gap-2 rounded-xl bg-pine px-5 py-3 text-[13.5px] font-semibold text-white shadow-md shadow-pine/25 transition-all hover:bg-pine-deep hover:shadow-lg active:scale-[0.97]"
-                style={{ animationDelay: "620ms" }}
-              >
-                <Sparkles className="h-4 w-4" />
-                Örnek çıktıyı incele
-              </button>
-            </div>
-          ) : (
-            <div className="mt-4 space-y-2.5">
-              {visible.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-line-strong px-4 py-8 text-center text-[13px] text-ink-faint">
-                  "{query}" ile eşleşen başlık yok.
-                </p>
-              ) : (
-                visible.map(({ t, i }, vi) => (
-                  <TopicCard
-                    key={`${t.id}-${i}`}
-                    topic={t}
-                    index={i}
-                    expanded={expandedId === t.id}
-                    onToggle={() =>
-                      setExpandedId((cur) => (cur === t.id ? null : t.id))
-                    }
-                    onPatch={(p) => patchTopic(i, p)}
-                    onDelete={() => deleteTopic(i)}
-                    onMergeUp={() => mergeUp(i)}
-                    canMergeUp={i > 0}
-                    delay={Math.min(vi, 8) * 45}
-                  />
-                ))
-              )}
-              <p className="px-1 pt-1 font-mono text-[10.5px] text-ink-faint">
-                {query
-                  ? `${visible.length} / ${topics.length} konu gösteriliyor`
-                  : `${topics.length} konu · değişiklikler JSON çıktısına anında yansır`}
-              </p>
-            </div>
-          )}
-        </div>
-
-        {/* SAĞ: JSON */}
-        <div className="h-[72vh] min-h-[440px] lg:col-span-4 lg:sticky lg:top-[76px] lg:h-[calc(100vh-100px)]">
-          <JsonPanel
-            json={json}
-            sizeLabel={sizeLabel}
-            count={topics.length}
-            hasTopics={topics.length > 0}
-            copied={copied}
-            placeholder={SCHEMA_PREVIEW}
-            onCopy={doCopy}
-            onDownload={doDownload}
+      <div className="mt-5 grid flex-1 items-start gap-5 lg:grid-cols-[330px_minmax(0,1fr)]">
+        {/* sol sütun */}
+        <div className="flex flex-col gap-4">
+          <Dropzone
+            busy={status === "rendering"}
+            progress={progress}
+            fileName={docInfo?.name}
+            fileSize={docInfo?.size}
+            pageCount={docInfo?.pages || undefined}
+            onFile={(f) => void handleFile(f)}
+            onReset={reset}
+          />
+          <Controls
+            scale={scale}
+            whiteBg={whiteBg}
+            prefix={prefix}
+            disabled={status === "rendering"}
+            status={status}
+            pageCount={images.length}
+            totalBytes={totalBytes}
+            selectedCount={selectedImages.length}
+            zipPct={zipPct}
+            onScale={changeScale}
+            onBg={changeBg}
+            onPrefix={setPrefix}
+            onZipAll={() =>
+              void zipSome(
+                images,
+                `${sanitizePrefix(prefix) || "sayfalar"}.zip`
+              )
+            }
+            onZipSelected={zipSelected}
           />
         </div>
-      </main>
 
-      <footer className="relative z-10 border-t border-line/70">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-2 px-4 py-5 font-mono text-[10.5px] text-ink-faint lg:px-6">
-          <span>PDF → JSON Konu Dönüştürücü</span>
-          <span>pdf.js ile tarayıcı içi işleme · veri cihazından çıkmaz</span>
-        </div>
-      </footer>
+        {/* ana alan */}
+        <main className="min-h-[420px]">
+          {status === "idle" && <EmptyState />}
 
-      <ToastStack toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))} />
+          {status === "error" && (
+            <div className="anim-rise grid place-items-center rounded-2xl border border-danger/30 bg-danger-tint/50 px-6 py-16 text-center">
+              <AlertTriangle className="h-8 w-8 text-danger" />
+              <h3 className="mt-3 font-display text-lg font-bold text-ink">
+                PDF işlenemedi
+              </h3>
+              <p className="mt-1.5 max-w-md font-mono text-[12px] leading-relaxed text-danger">
+                {errorMsg}
+              </p>
+              <p className="mt-3 max-w-md text-[12.5px] text-ink-soft">
+                Şifre korumalı veya hasarlı dosyalarda bu hata alınabilir. Farklı
+                bir dosyayla tekrar dene.
+              </p>
+            </div>
+          )}
+
+          {status === "rendering" && <SkeletonGrid progress={progress} />}
+
+          {status === "ready" && (
+            <>
+              <div className="anim-rise mb-4 flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-[17px] font-bold text-ink">
+                  {images.length} sayfa hazır
+                </h2>
+                <span className="rounded-full bg-ink px-2.5 py-0.5 font-mono text-[10.5px] font-medium text-paper">
+                  {formatBytes(totalBytes)}
+                </span>
+                <div className="ml-auto flex gap-2">
+                  <button
+                    onClick={() =>
+                      setSelected(new Set(images.map((im) => im.page)))
+                    }
+                    className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-[12px] font-semibold text-ink-soft transition-all hover:border-pine hover:text-pine-deep active:scale-[0.97]"
+                  >
+                    <CheckSquare className="h-3.5 w-3.5" />
+                    Tümünü seç
+                  </button>
+                  <button
+                    onClick={() => setSelected(new Set())}
+                    disabled={selected.size === 0}
+                    className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-[12px] font-semibold text-ink-soft transition-all hover:border-danger/50 hover:text-danger active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Square className="h-3.5 w-3.5" />
+                    Seçimi temizle
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+                {images.map((im, i) => (
+                  <PageCard
+                    key={im.page}
+                    pg={im}
+                    index={i}
+                    selected={selected.has(im.page)}
+                    onToggle={() => toggleSelect(im.page)}
+                    onOpen={() => setLightbox(i)}
+                    onDownload={() => downloadOne(im)}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </main>
+      </div>
+
+      {lightbox !== null && status === "ready" && (
+        <Lightbox
+          pages={images}
+          index={lightbox}
+          fileName={fileNameFor(images[lightbox]?.page ?? 1)}
+          onClose={closeLightbox}
+          onNav={navLightbox}
+          onDownload={downloadOne}
+        />
+      )}
+
+      <ToastStack toasts={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
     </div>
   );
 }
